@@ -5,6 +5,7 @@
 import Account
 import AuthenticationServices
 import Autoconfiguration
+import BoltUI
 import SwiftUI
 
 /// Shows an account's OAuth2 status, with a button to sign in through the provider's web page, or to sign out.
@@ -25,6 +26,8 @@ struct OAuthButton: View {
     @Binding private var account: Account
     @Binding private var error: Error?
     @State private var authConfig: OAuth2.Configuration?
+    @State private var password: String = ""
+    @State private var didLookupConfiguration: Bool = false
     private let action: () -> Void
 
     /// Find the OAuth2 configuration matching the account's email address.
@@ -97,27 +100,43 @@ struct OAuthButton: View {
 
     // MARK: View
     var body: some View {
-        HStack {
-            Text(account.oauthStatus.localizedStringKey)
-            Spacer()
-            switch account.oauthStatus {
-            case .validToken:
-                Button("account_sign_out_button", role: .destructive) {
-                    account.authorization = .none
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(account.oauthStatus.localizedStringKey)
+                Spacer()
+                switch account.oauthStatus {
+                case .validToken:
+                    Button("account_sign_out_button", role: .destructive) {
+                        account.authorization = .none
+                    }
+                    .buttonStyle(.borderedProminent)
+                case .expiredToken, .emptyToken:
+                    Button(action: {
+                        Task { await authenticate() }
+                    }) {
+                        Text("account_oauth_sign_in_button")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(authConfig == nil)
                 }
-                .buttonStyle(.borderedProminent)
-            case .expiredToken, .emptyToken:
-                Button(action: {
-                    Task { await authenticate() }
-                }) {
-                    Text("account_oauth_sign_in_button")
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(authConfig == nil)
+            }
+            // No registered OAuth client for this address (custom domains, iCloud, etc.).
+            // Offer password / app-password entry instead of a permanently disabled Sign in button.
+            if didLookupConfiguration, authConfig == nil {
+                Text("No OAuth sign-in for this provider. Enter a password or app password, or switch Authentication to Password.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                PasswordField("account_server_settings_authentication_password_cleartext", text: $password)
+                    .onChange(of: password) {
+                        account.authenticationType = .password
+                        guard let emailAddress = account.emailAddress else { return }
+                        account.authorization = .basic(user: emailAddress.value, password: password)
+                    }
             }
         }
         .task {
             await configure()
+            didLookupConfiguration = true
         }
     }
 }

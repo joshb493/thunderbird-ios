@@ -21,6 +21,8 @@ import SwiftUI
 struct GeneralSettingsView: View {
     @Environment(AccountManager.self) private var accountManager: AccountManager
     @Environment(\.openURL) private var openURL: OpenURLAction
+    @State private var accountToEdit: Account?
+    @State private var isEditingAccount: Bool = false
 
     var body: some View {
         NavigationStack {
@@ -31,12 +33,25 @@ struct GeneralSettingsView: View {
                 Section("accounts_heading") {
                     ForEach(accountManager.allAccounts) { account in
                         HStack {
-                            Text(account.name)
-                            Spacer()
+                            Button {
+                                accountToEdit = account
+                                isEditingAccount = true
+                            } label: {
+                                Text(account.name)
+                                    .foregroundStyle(.primary)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .buttonStyle(.plain)
                             Menu {
-                                Button(action: {
+                                Button {
+                                    accountToEdit = account
+                                    isEditingAccount = true
+                                } label: {
+                                    Text("edit_account_header")
+                                }
+                                Button(role: .destructive) {
                                     accountManager.delete(account)
-                                }) {
+                                } label: {
                                     Text("account_sign_out_button")
                                 }
                             } label: {
@@ -61,6 +76,12 @@ struct GeneralSettingsView: View {
                             guard let url = URL(string: "https://www.thunderbird.net/en-US/donate/") else { return }
                             openURL(url)
                         })
+                }
+            }
+            .sheet(isPresented: $isEditingAccount) {
+                if let accountToEdit {
+                    AccountView(accountToEdit, isPresented: $isEditingAccount)
+                        .environment(accountManager)
                 }
             }
         }.navigationTitle("settings_header")

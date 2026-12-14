@@ -40,7 +40,14 @@ struct AuthorizationView: View {
                     .onChange(of: password) { account.password = password }
                     .onAppear { password = account.password }
             case .none:
-                EmptyView()
+                // `.none` previously rendered nothing, so accounts could be saved with no credential.
+                if isEditable {
+                    PasswordField("account_server_settings_authentication_password_cleartext", text: $password)
+                        .onChange(of: password) {
+                            account.authenticationType = .password
+                            account.password = password
+                        }
+                }
             }
         }
     }
