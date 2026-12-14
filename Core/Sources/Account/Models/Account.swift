@@ -347,24 +347,27 @@ extension Account {
 
 /// Adds functions for accessing emails and email details from the account.
 extension Account {
-    /// Fetches emails in the specified mailbox.
+    /// Fetches the newest emails in the specified mailbox, for listing.
     ///
-    /// Each returned email records the mailbox's name and UIDVALIDITY, so ``email(_:)`` can open the same mailbox later
-    /// and tell whether its UIDs still mean the same messages. Returns no emails without fetching when the server
-    /// reports the mailbox is empty.
+    /// Only envelopes, flags, dates and UIDs are fetched, for at most `limit` messages; ``email(_:)`` fetches a whole
+    /// message when it's opened. Each returned email records the mailbox's name and UIDVALIDITY, so ``email(_:)`` can
+    /// open the same mailbox later and tell whether its UIDs still mean the same messages. Returns no emails without
+    /// fetching when the server reports the mailbox is empty.
     ///
-    /// - Parameter mailbox: The mailbox to fetch emails from. Defaults to the INBOX.
+    /// - Parameters:
+    ///   - mailbox: The mailbox to fetch emails from. Defaults to the INBOX.
+    ///   - limit: The most emails to fetch, newest first.
     /// - Throws: An error if fetching fails or protocol is not supported.
     /// - Returns: An array of `Email` objects in the mailbox.
-    public func emails(in mailbox: Mailbox = Mailbox("INBOX", role: .inbox)) async throws -> [Email] {
+    public func emails(in mailbox: Mailbox = Mailbox("INBOX", role: .inbox), limit: Int = 50) async throws -> [Email] {
         switch emailProtocol {
         case .imap:
             let client: IMAPClient = try await imapClient
             let status: IMAP.Mailbox.Status = try await client.select(mailbox: IMAP.Mailbox.Name(mailbox.name))
-            guard status.messageCount != 0 else {
-                return []  // Fetching `1:*` from an empty mailbox is an error on some servers
+            guard let messageCount: Int = status.messageCount, messageCount > 0 else {
+                return []  // Fetching from an empty mailbox is an error on some servers
             }
-            let messages: MessageSet = try await client.fetch()
+            let messages: MessageSet = try await client.fetch(newest: limit, of: messageCount)
             return messages.keys.sorted().reversed().map {
                 Email(messages[$0]!, mailboxName: mailbox.name, uidValidity: status.uidValidity)
             }

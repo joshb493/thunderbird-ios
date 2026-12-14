@@ -20,7 +20,6 @@ struct EmailListView: View {
     @Environment(AccountManager.self) private var accountManager: AccountManager
     @State private var emails: [Email] = []
     @State private var error: Error?
-    @State private var isRefreshing: Bool = false
     @State private var hasAttemptedLoad: Bool = false
     @State private var path: NavigationPath = NavigationPath()
     @State private var selection: MailboxSelection?
@@ -56,11 +55,7 @@ struct EmailListView: View {
         guard let shown: MailboxSelection = shownMailbox,
             let account: Account = shownAccount
         else { return }
-        isRefreshing = true
-        defer {
-            isRefreshing = false
-            hasAttemptedLoad = true
-        }
+        defer { hasAttemptedLoad = true }
         do {
             let emails: [Email] = try await account.emails(inMailbox: shown.mailbox)
             guard shown == shownMailbox else { return }
@@ -113,15 +108,19 @@ struct EmailListView: View {
                         }
                         .listStyle(.plain)
                     }
-                } else if isRefreshing || !hasAttemptedLoad {
+                } else if !hasAttemptedLoad {  // Not while pulling to refresh, which would remove the view being pulled
                     ProgressView("Loading mail…")
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    ContentUnavailableView(
-                        "No messages",
-                        systemImage: "tray",
-                        description: Text("Pull to refresh, or open another folder. Folder list can work while message fetch is still incomplete in this beta.")
-                    )
+                    // Pull-to-refresh only works on a scrollable view
+                    ScrollView {
+                        ContentUnavailableView(
+                            "No messages",
+                            systemImage: "tray",
+                            description: Text("Pull to refresh, or open another folder.")
+                        )
+                        .containerRelativeFrame(.vertical)
+                    }
                     .refreshable {
                         await refresh()
                     }

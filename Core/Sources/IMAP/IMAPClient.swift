@@ -302,6 +302,20 @@ public class IMAPClient {
         return try await execute(command: FetchCommand(set, attributes: attributes.filtered(capabilities)))
     }
 
+    /// Fetch the newest messages in the selected mailbox by ``SequenceNumber``; fetches envelope, flags, internal date
+    /// and UID by default, which is all a message list needs.
+    ///
+    /// - Parameters:
+    ///   - limit: The most messages to fetch.
+    ///   - messageCount: How many messages the selected mailbox holds, as reported by ``select(mailbox:)`` or
+    ///     ``examine(mailbox:)``.
+    public func fetch(newest limit: Int, of messageCount: Int, attributes: [FetchAttribute] = .standard) async throws -> MessageSet {
+        guard limit > 0, messageCount > 0 else { return [:] }
+        let first: SequenceNumber = SequenceNumber(rawValue: UInt32(max(messageCount - limit, 0) + 1))
+        let last: SequenceNumber = SequenceNumber(rawValue: UInt32(messageCount))
+        return try await fetch(SequenceSet(range: MessageIdentifierRange(first...last)), attributes: attributes)
+    }
+
     /// Fetch a specific message by ``SequenceNumber``; fetches complete message by default.
     public func fetch(_ number: SequenceNumber, attributes: [FetchAttribute] = .complete) async throws -> Message {
         logger?.info("Fetching message \(number)…")
@@ -397,6 +411,12 @@ public class IMAPClient {
         } catch {
             promise.fail(error)
             logger?.error("\(error)")
+            // After a timeout the server can still send the rest of this command's responses, which the next command's
+            // handler would take for its own; after a decoder error `IMAPClientHandler` stops parsing for good. Close
+            // the connection, so `Account.imapClient` opens a new one for the next command.
+            if error.leavesConnectionUnusable {
+                try? disconnect()
+            }
             // Reported as "command failed", except a rejected credential, which callers must be able to recognize
             throw IMAPError(error, executing: command)
         }
@@ -503,7 +523,9 @@ private extension ClientBootstrap {
             channel.eventLoop.makeCompletedFuture {
                 var handlers: [ChannelHandler] = [
                     // LoggingHandler(logger), // Enable byte-level logging
-                    IMAPClientHandler(parserOptions: .max)
+                    // A single ENVELOPE or BODYSTRUCTURE is parsed whole and can exceed the 8 KiB default buffer, for
+                    // example with many recipients or attachments; overflowing it ends parsing on the connection
+                    IMAPClientHandler(parserOptions: .max, maximumBufferSize: .bufferLimit)
                 ]
                 // TLS is a handler like any other, and it has to come first so that it wraps everything the IMAP
                 // handler reads and writes. Only add it when the server expects TLS: with `.none` the server speaks
@@ -530,10 +552,25 @@ private func TLSClientHandler(serverHostname: String? = nil) throws -> NIOSSLCli
 private extension ResponseParser.Options {
     static var max: Self {
         Self(
-            bufferLimit: 1024 * 1024,
+            bufferLimit: .bufferLimit,
             messageAttributeLimit: .max,
             bodySizeLimit: .max,
-            literalSizeLimit: IMAPDefaults.literalSizeLimit
+            literalSizeLimit: .bufferLimit
         )
+    }
+}
+
+private extension Int {
+    static let bufferLimit: Self = 1024 * 1024
+}
+
+private extension Error {
+    // Whether later commands on the connection could read this command's responses, or nothing at all. A tagged `NO` or
+    // `BAD` ends the command cleanly, and the handlers report it as an `IMAPError` other than `timedOut`.
+    var leavesConnectionUnusable: Bool {
+        switch self as? IMAPError {
+        case .timedOut?, nil: true
+        default: false
+        }
     }
 }
