@@ -89,10 +89,15 @@ struct OAuthButton: View {
             }
             let request: URLRequest = try URLRequest.token(authConfig, code: code, pkce: pkce)
             let response: TokenResponse = try await URLSession.shared.token(request)
-            let token: Token = .bearer(response.accessToken, response.expiration())
+            // Avoid naming `Token` here: iOS 26 SDKs also expose a `Token` type, which makes
+            // an unqualified annotation ambiguous with Account.Token. Contextual typing via
+            // Authorization.oauth resolves to the Account module's enum.
             // An empty refresh token means none was issued; `AuthorizationProvider` skips refreshing it.
-            let refreshToken: Token = .refresh(response.refreshToken ?? "")
-            account.authorization = .oauth(user: emailAddress.value, token: token, refresh: refreshToken)
+            account.authorization = .oauth(
+                user: emailAddress.value,
+                token: .bearer(response.accessToken, response.expiration()),
+                refresh: .refresh(response.refreshToken ?? "")
+            )
         } catch {
             self.error = error
         }
