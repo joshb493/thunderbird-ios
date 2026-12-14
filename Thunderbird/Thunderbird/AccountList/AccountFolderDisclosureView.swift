@@ -32,15 +32,17 @@ struct AccountFolderDisclosureView: View {
         } label: {
             HStack {
                 AvatarView(
-                    displayName: folderManager.account.name,
+                    displayName: folderManager.account.drawerTitle,
                     bubbleColor: Color(folderManager.account.avatarColor)
                 )
                 VStack(alignment: .leading) {
-                    Text(folderManager.account.name)
+                    Text(folderManager.account.drawerTitle)
                         .font(.body)
                         .truncationMode(.middle)
-                    if (!folderManager.account.name.isEmailAddress) {
-                        Text(folderManager.account.identities[0].email)
+                    if !folderManager.account.drawerTitle.isEmailAddress,
+                        let email = folderManager.account.identities.first?.email, !email.isEmpty
+                    {
+                        Text(email)
                             .font(.caption2)
                             .truncationMode(.middle)
                     }
@@ -65,4 +67,15 @@ struct AccountFolderDisclosureView: View {
 
     AccountFolderDisclosureView { _ in }
         .environment(mailboxes)
+}
+
+private extension Account {
+    /// Prefer display name; fall back to email when name is empty.
+    var drawerTitle: String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { return trimmed }
+        if let value = emailAddress?.value, !value.isEmpty { return value }
+        if let value = identities.first?.value, !value.isEmpty { return value }
+        return "Account"
+    }
 }

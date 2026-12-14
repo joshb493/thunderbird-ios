@@ -37,9 +37,10 @@ struct GeneralSettingsView: View {
                                 accountToEdit = account
                                 isEditingAccount = true
                             } label: {
-                                Text(account.name)
+                                Text(account.displayTitle)
                                     .foregroundStyle(.primary)
                                     .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                             Menu {
@@ -85,5 +86,16 @@ struct GeneralSettingsView: View {
                 }
             }
         }.navigationTitle("settings_header")
+    }
+}
+
+private extension Account {
+    /// Prefer the account display name; fall back to the primary email when name was never set or was wiped.
+    var displayTitle: String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { return trimmed }
+        if let value = emailAddress?.value, !value.isEmpty { return value }
+        if let value = identities.first?.value, !value.isEmpty { return value }
+        return "Account"
     }
 }

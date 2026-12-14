@@ -13,14 +13,15 @@ import SwiftUI
 /// email pushes `ReadEmailView`, and the compose button pushes `ComposeView`. The menu button in the toolbar opens
 /// `DrawerView`. `ContentView` presents this view once an account exists.
 ///
-/// - Important: Until the mailbox returns emails, the list shows `TempEmail.sampleData` placeholders. That includes
-///   while a newly chosen mailbox loads, when loading fails, which also presents the error in an alert, and when the
-///   mailbox has no emails.
+/// - Important: Placeholder `TempEmail.sampleData` is only shown when there is no account yet (welcome/prototyping).
+///   Once an account exists, the list shows a loading or empty state instead of fake mail, so a failed or empty
+///   IMAP fetch cannot look like a real inbox.
 struct EmailListView: View {
     @Environment(AccountManager.self) private var accountManager: AccountManager
     @State private var emails: [Email] = []
     @State private var error: Error?
     @State private var isRefreshing: Bool = false
+    @State private var hasAttemptedLoad: Bool = false
     @State private var path: NavigationPath = NavigationPath()
     @State private var selection: MailboxSelection?
     @State private var selections: Set<UUID> = []
@@ -56,7 +57,10 @@ struct EmailListView: View {
             let account: Account = shownAccount
         else { return }
         isRefreshing = true
-        defer { isRefreshing = false }
+        defer {
+            isRefreshing = false
+            hasAttemptedLoad = true
+        }
         do {
             let emails: [Email] = try await account.emails(inMailbox: shown.mailbox)
             guard shown == shownMailbox else { return }
@@ -67,6 +71,11 @@ struct EmailListView: View {
             guard shown == shownMailbox else { return }
             self.error = AccountError(error) ?? error
         }
+    }
+
+    /// True when we should show developer placeholder rows instead of a real mailbox.
+    private var showsSamplePlaceholders: Bool {
+        accountManager.allAccounts.isEmpty
     }
 
     // MARK: View
@@ -90,7 +99,7 @@ struct EmailListView: View {
                     .refreshable {
                         await refresh()
                     }
-                } else {
+                } else if showsSamplePlaceholders {
                     VStack {
                         List(TempEmail.sampleData, id: \.uuid, selection: $selections) { email in
                             NavigationLink(destination: {
@@ -104,6 +113,15 @@ struct EmailListView: View {
                         }
                         .listStyle(.plain)
                     }
+                } else if isRefreshing || !hasAttemptedLoad {
+                    ProgressView("Loading mail…")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ContentUnavailableView(
+                        "No messages",
+                        systemImage: "tray",
+                        description: Text("Pull to refresh, or open another folder. Folder list can work while message fetch is still incomplete in this beta.")
+                    )
                     .refreshable {
                         await refresh()
                     }
@@ -141,6 +159,7 @@ struct EmailListView: View {
             }
             .onChange(of: shownMailbox) {
                 emails = []  // Don't show, or open, the previous mailbox's emails while the new one loads
+                hasAttemptedLoad = false
             }
             .task(id: shownMailbox) {
                 await refresh()
